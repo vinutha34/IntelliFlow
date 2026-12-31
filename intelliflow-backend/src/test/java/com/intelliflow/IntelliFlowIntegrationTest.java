@@ -195,31 +195,39 @@ class IntelliFlowIntegrationTest {
         assertEquals(3, token.split("\\.").length);
         String auth = "Bearer " + token;
 
-        // Dashboard is not blank: seeded sample pipeline/records/execution.
+        // Dashboard shows several tested pipelines: USGS 5 + weather 24 +
+        // GitHub 10 + CSV 4 = 43 records across 4 successful executions.
         MvcResult dash = mvc.perform(get("/api/dashboard").header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode stats = mapper.readTree(dash.getResponse().getContentAsString());
-        assertTrue(stats.get("totalPipelines").asLong() >= 1);
-        assertTrue(stats.get("totalRecords").asLong() >= 5);
-        assertTrue(stats.get("successfulExecutions").asLong() >= 1);
+        assertTrue(stats.get("totalPipelines").asLong() >= 4);
+        assertTrue(stats.get("totalRecords").asLong() >= 43);
+        assertTrue(stats.get("successfulExecutions").asLong() >= 4);
 
-        // Second click reuses the demo user and does not duplicate the seed.
+        // Second click reuses the demo user and does not duplicate any seed.
         mvc.perform(post("/api/auth/demo")).andExpect(status().isOk());
         MvcResult list = mvc.perform(get("/api/pipelines").header("Authorization", auth))
                 .andExpect(status().isOk()).andReturn();
-        long demoPipelines = 0;
-        long demoPipelineId = -1;
+        java.util.List<String> demoNames = java.util.List.of(
+                "USGS Earthquakes (demo sample)",
+                "Open-Meteo Bengaluru Weather (demo sample)",
+                "GitHub Spring Repositories (demo sample)",
+                "Sample Sales CSV Upload (demo sample)");
+        java.util.Map<String, Long> demoIds = new java.util.HashMap<>();
         for (JsonNode pipeline : mapper.readTree(list.getResponse().getContentAsString())) {
-            if ("USGS Earthquakes (demo sample)".equals(pipeline.get("name").asText())) {
-                demoPipelines++;
-                demoPipelineId = pipeline.get("id").asLong();
+            String name = pipeline.get("name").asText();
+            if (demoNames.contains(name)) {
+                assertTrue(!demoIds.containsKey(name), "duplicated seed: " + name);
+                demoIds.put(name, pipeline.get("id").asLong());
             }
         }
-        assertEquals(1, demoPipelines);
+        assertEquals(4, demoIds.size());
 
-        // Clean up the seed so other tests' exact counts are unaffected.
-        mvc.perform(delete("/api/pipelines/" + demoPipelineId).header("Authorization", auth))
-                .andExpect(status().isOk());
+        // Clean up the seeds so other tests' exact counts are unaffected.
+        for (long demoPipelineId : demoIds.values()) {
+            mvc.perform(delete("/api/pipelines/" + demoPipelineId).header("Authorization", auth))
+                    .andExpect(status().isOk());
+        }
     }
 }

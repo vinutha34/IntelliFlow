@@ -12,7 +12,7 @@ Built by **Vinutha V** — B.E. CSE (Data Science), 2027.
 **GitHub:** https://github.com/vinutha34/IntelliFlow
 **Project guide in simple words:** [docs/UNDERSTAND_INTELLIFLOW.md](docs/UNDERSTAND_INTELLIFLOW.md)
 
-On the live demo, click **Try demo — one click** to explore with sample data (no sign-up), or register and run a sample pipeline / upload a CSV.
+On the live demo, click **Try demo — one click** to explore sample data from four tested pipelines — USGS earthquakes, Bengaluru weather, GitHub repositories and a CSV upload (no sign-up) — or register and run a sample pipeline / upload a CSV.
 The free backend may take a few seconds to wake, and demo data resets when
 it restarts.
 
