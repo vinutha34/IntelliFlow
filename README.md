@@ -11,6 +11,12 @@ quality score is rule-based validation. Anomaly detection is not included.
 Built by **Vinutha V** — B.E. CSE (Data Science), 2027.
 Project guide in simple words: [docs/UNDERSTAND_INTELLIFLOW.md](docs/UNDERSTAND_INTELLIFLOW.md)
 
+**Live demo:** https://intelli-flow-green.vercel.app
+(React frontend on Vercel Hobby; Spring Boot backend on Light Cloud free
+plan with H2 demo database — data resets when the backend restarts, and
+the free backend may take a few seconds to wake. Register, then run a
+sample pipeline.)
+
 ## Screenshots
 Real screenshots from a local H2 demo run (31 December 2026) with seeded
 sample data. Live external fetching was verified separately the same
@@ -148,8 +154,13 @@ first-run quality score 100 for both. To repeat on your machine:
 
 ## Deployment
 
-Nothing is deployed yet — these are ready-to-use configs. Secrets go in
-the platform dashboard, never in code.
+Live demo (31 December 2026): frontend
+https://intelli-flow-green.vercel.app on Vercel Hobby, backend
+https://main-intelliflow-vinuthas-workspace.light-cloud.io on Light Cloud
+free plan (root Dockerfile, H2 profile, `JWT_SECRET` and
+`CORS_ALLOWED_ORIGINS` set in the platform dashboard). Health:
+`GET /api/health` → `{"status":"UP","app":"IntelliFlow"}`.
+Secrets go in the platform dashboard, never in code. Other options:
 
 ### Option A: Docker Compose (any VM / your laptop)
 ```bash
@@ -234,8 +245,8 @@ pending/blocked with the reason — not claimed as working.
 | Real external API run from Java (socket) | ✅ Verified 31 Dec 2026 | Live backend (H2): USGS run 1 fetched 13/inserted 13, run 2 inserted 0/skipped 13; Open-Meteo Bengaluru run 1 fetched 24/inserted 24, run 2 inserted 0/skipped 24. Dashboard: 37 records, 2 pipelines, 4 successful executions; first-run quality 100 both. |
 | Gemini live answers | ⚠️ Pending | No API key was available during the build. Request/response handling is unit-tested with mocked HTTP and the rule-based fallback is verified; a live call still needs a `GEMINI_API_KEY`. |
 | MySQL profile run | ✅ Verified (MariaDB) | Backend connected to MariaDB 11.4.5, Hibernate created all 7 tables, and register/login/401/pipeline-create/dashboard/AI-fallback checks passed with rows confirmed in the DB. MySQL 8 over TCP is still to confirm locally. |
-| Docker images build | ⚠️ Pending | Docker was not available in the build environment. Compose/Render configs are parse-validated and the Dockerfile steps (Maven package, React build) were verified locally; the first `docker compose up --build` is the real test. |
-| Deployed live link | ❌ Not done | Deployment configs are ready; no live deployment yet. Steps above. |
+| Docker images build | ✅ Verified (hosted) | Root Dockerfile built and ran on Back4app (temporary URL, 31 Dec 2026) and Light Cloud (permanent backend). Local `docker compose up --build` with MySQL is still untested. |
+| Deployed live link | ✅ Verified 31 Dec 2026 | Frontend https://intelli-flow-green.vercel.app (Vercel Hobby), backend https://main-intelliflow-vinuthas-workspace.light-cloud.io (Light Cloud free, H2 demo DB), health UP, CORS allowed for the Vercel origin. |
 | PDF reports | ❌ Not included | CSV only. |
 | Anomaly detection / custom ML model | ❌ Not included | By decision: not mandatory; AI = Gemini, quality = rules. |
 
