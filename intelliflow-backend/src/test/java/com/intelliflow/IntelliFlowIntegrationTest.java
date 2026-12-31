@@ -181,4 +181,45 @@ class IntelliFlowIntegrationTest {
         mvc.perform(delete("/api/pipelines/" + pipelineId).header("Authorization", auth))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void demoLoginIsOneClickSeedsSampleDataAndDoesNotDuplicate() throws Exception {
+        // No credentials, no body: returns a JWT for the seeded demo user.
+        MvcResult first = mvc.perform(post("/api/auth/demo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.user.email").value("demo@intelliflow.app"))
+                .andReturn();
+        String token = mapper.readTree(first.getResponse().getContentAsString())
+                .get("token").asText();
+        assertEquals(3, token.split("\\.").length);
+        String auth = "Bearer " + token;
+
+        // Dashboard is not blank: seeded sample pipeline/records/execution.
+        MvcResult dash = mvc.perform(get("/api/dashboard").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode stats = mapper.readTree(dash.getResponse().getContentAsString());
+        assertTrue(stats.get("totalPipelines").asLong() >= 1);
+        assertTrue(stats.get("totalRecords").asLong() >= 5);
+        assertTrue(stats.get("successfulExecutions").asLong() >= 1);
+
+        // Second click reuses the demo user and does not duplicate the seed.
+        mvc.perform(post("/api/auth/demo")).andExpect(status().isOk());
+        MvcResult list = mvc.perform(get("/api/pipelines").header("Authorization", auth))
+                .andExpect(status().isOk()).andReturn();
+        long demoPipelines = 0;
+        long demoPipelineId = -1;
+        for (JsonNode pipeline : mapper.readTree(list.getResponse().getContentAsString())) {
+            if ("USGS Earthquakes (demo sample)".equals(pipeline.get("name").asText())) {
+                demoPipelines++;
+                demoPipelineId = pipeline.get("id").asLong();
+            }
+        }
+        assertEquals(1, demoPipelines);
+
+        // Clean up the seed so other tests' exact counts are unaffected.
+        mvc.perform(delete("/api/pipelines/" + demoPipelineId).header("Authorization", auth))
+                .andExpect(status().isOk());
+    }
 }

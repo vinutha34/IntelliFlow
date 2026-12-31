@@ -21,7 +21,7 @@ import java.util.List;
 
 /**
  * Security rules:
- * - Public: GET /api/health, POST /api/auth/register, POST /api/auth/login.
+ * - Public: GET /api/health, POST /api/auth/register, POST /api/auth/login, POST /api/auth/demo.
  * - Everything else needs a valid JWT (Authorization: Bearer ...).
  * - Stateless: no server session; the token is checked on every request.
  * - Passwords are stored only as BCrypt hashes, never as plain text.
@@ -63,7 +63,7 @@ public class SecurityConfig {
             }))
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.GET, "/api/health").permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/demo").permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                 if (h2Profile) {
                     auth.requestMatchers("/h2-console/**").permitAll();

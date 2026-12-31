@@ -5,6 +5,7 @@ import api from '../api';
 export default function Login({ register }) {
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [msg, setMsg] = useState('');
+  const [demoLoading, setDemoLoading] = useState(false);
   const navigate = useNavigate();
 
   const submit = async (e) => {
@@ -21,6 +22,21 @@ export default function Login({ register }) {
     }
   };
 
+  // One-click demo: backend creates/uses the shared demo user and seeds
+  // sample data, then returns a JWT exactly like a normal login.
+  const tryDemo = async () => {
+    setDemoLoading(true);
+    try {
+      const r = await api.post('/auth/demo');
+      localStorage.setItem('token', r.data.token);
+      localStorage.setItem('user', JSON.stringify(r.data.user));
+      navigate('/');
+    } catch (err) {
+      setMsg(err.response?.data?.error || 'Demo failed. Is the backend running?');
+      setDemoLoading(false);
+    }
+  };
+
   return (
     <>
       <h1>{register ? 'Register' : 'Login'}</h1>
@@ -34,6 +50,11 @@ export default function Login({ register }) {
         <input placeholder="Password" type="password" value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <button>{register ? 'Register' : 'Login'}</button>
+        {!register && (
+          <button type="button" onClick={tryDemo} disabled={demoLoading}>
+            {demoLoading ? 'Starting demo…' : 'Try demo — one click'}
+          </button>
+        )}
         {msg && <p>{msg}</p>}
         <p>{register
           ? <Link to="/login">Already registered? Login</Link>

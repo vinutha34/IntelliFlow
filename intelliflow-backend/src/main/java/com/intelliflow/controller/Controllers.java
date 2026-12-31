@@ -12,9 +12,11 @@ import java.util.*;
 class HealthController{ @GetMapping("/health") Map<String,Object> health(){return Map.of("status","UP","app","IntelliFlow");} }
 @RestController @RequestMapping("/api/auth")
 class AuthController{
- private final AuthService s; AuthController(AuthService s){this.s=s;}
+ private final AuthService s; private final DemoService demo;
+ AuthController(AuthService s,DemoService demo){this.s=s;this.demo=demo;}
  @PostMapping("/register") Object register(@Valid @RequestBody AuthRequest r){return s.register(r);}
  @PostMapping("/login") Object login(@Valid @RequestBody AuthRequest r){return s.login(r);}
+ @PostMapping("/demo") Object demo(){return demo.demoLogin();}
 }
 @RestController @RequestMapping("/api/pipelines")
 class PipelineController{
