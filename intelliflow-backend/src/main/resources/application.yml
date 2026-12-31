@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: intelliflow
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/intelliflow_db?createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+# Railway/Render inject PORT; locally it defaults to 8080.
+server:
+  port: ${PORT:8080}
+
+app:
+  # Long random secret used to sign JWTs. Override in every real deployment.
+  jwt-secret: ${JWT_SECRET:local-dev-only-change-me-please-use-a-long-random-secret}
+  jwt-expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  # Comma-separated frontend origins allowed to call this API.
+  cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  # Gemini key stays on the backend only; blank = rule-based AI fallback.
+  gemini-api-key: ${GEMINI_API_KEY:}
+  gemini-model: ${GEMINI_MODEL:gemini-3.5-flash-lite}

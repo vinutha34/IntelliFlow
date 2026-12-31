@@ -1,0 +1,30 @@
+# Build output
+**/target/
+**/node_modules/
+**/build/
+**/dist/
+
+# Secrets / local env — never commit real values (.env.example is the template)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+logs/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Private project notes (not part of the public repo)
+PROJECT_CONTEXT.md
+docs/GITHUB_UPLOAD.md

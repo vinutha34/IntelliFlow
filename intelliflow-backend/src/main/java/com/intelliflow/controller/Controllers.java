@@ -1,0 +1,59 @@
+package com.intelliflow.controller;
+import com.intelliflow.dto.Dtos.*;
+import com.intelliflow.repository.*;
+import com.intelliflow.service.*;
+import jakarta.validation.Valid;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+@RestController @RequestMapping("/api")
+class HealthController{ @GetMapping("/health") Map<String,Object> health(){return Map.of("status","UP","app","IntelliFlow");} }
+@RestController @RequestMapping("/api/auth")
+class AuthController{
+ private final AuthService s; AuthController(AuthService s){this.s=s;}
+ @PostMapping("/register") Object register(@Valid @RequestBody AuthRequest r){return s.register(r);}
+ @PostMapping("/login") Object login(@Valid @RequestBody AuthRequest r){return s.login(r);}
+}
+@RestController @RequestMapping("/api/pipelines")
+class PipelineController{
+ private final PipelineService s; private final ProcessingEngine engine;
+ PipelineController(PipelineService s,ProcessingEngine e){this.s=s;engine=e;}
+ @GetMapping Object list(){return s.list();}
+ @GetMapping("/{id}") Object get(@PathVariable Long id){return s.get(id);}
+ @PostMapping Object create(@Valid @RequestBody PipelineRequest r){return s.create(r);}
+ @PutMapping("/{id}") Object update(@PathVariable Long id,@Valid @RequestBody PipelineRequest r){return s.update(id,r);}
+ @DeleteMapping("/{id}") Object delete(@PathVariable Long id){s.delete(id);return Map.of("deleted",id);}
+ @PostMapping("/{id}/toggle") Object toggle(@PathVariable Long id){return s.toggle(id);}
+ @PostMapping("/{id}/run") Object run(@PathVariable Long id){return engine.run(id);}
+}
+@RestController @RequestMapping("/api")
+class DashboardController{
+ private final DashboardService d; private final PipelineExecutionRepository executions;
+ private final DataQualityResultRepository quality; private final CollectedRecordRepository records;
+ DashboardController(DashboardService d,PipelineExecutionRepository e,DataQualityResultRepository q,CollectedRecordRepository r){
+   this.d=d;executions=e;quality=q;records=r;}
+ @GetMapping("/dashboard") Object dashboard(){return d.stats();}
+ @GetMapping("/executions") Object executions(){return executions.findTop50ByOrderByStartedAtDesc();}
+ @GetMapping("/quality") Object quality(){return quality.findTop50ByOrderByCreatedAtDesc();}
+ @GetMapping("/records") Object records(){return records.findAll();}
+ @GetMapping(value="/reports/executions.csv",produces="text/csv")
+ ResponseEntity<String> csv(){
+   var sb=new StringBuilder("id,pipeline,status,startedAt,durationMs,fetched,inserted,skipped,failed,error\n");
+   executions.findAll().forEach(e->sb.append(e.getId()).append(',').append(e.getPipeline().getName()).append(',')
+     .append(e.getStatus()).append(',').append(e.getStartedAt()).append(',').append(e.getDurationMs()).append(',')
+     .append(e.getRecordsFetched()).append(',').append(e.getRecordsInserted()).append(',')
+     .append(e.getRecordsSkipped()).append(',').append(e.getRecordsFailed()).append(',')
+     .append(e.getErrorMessage()==null?"":e.getErrorMessage().replace(",",";")).append("\n"));
+   return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=executions.csv").body(sb.toString());
+ }
+}
+@RestController @RequestMapping("/api/ai")
+class AiController{
+ private final AiService ai; private final PipelineService pipelines;
+ AiController(AiService ai,PipelineService p){this.ai=ai;pipelines=p;}
+ @PostMapping("/chat") Object chat(@Valid @RequestBody AiChatRequest r){return ai.chat(r);}
+ @GetMapping("/conversations/{id}") Object history(@PathVariable Long id){return ai.history(id);}
+ // Pipeline creation from AI happens ONLY after explicit user approval here.
+ @PostMapping("/approve-pipeline") Object approve(@Valid @RequestBody ApprovePipelineRequest r){
+   return pipelines.create(new PipelineRequest(r.name(),r.description(),r.apiUrl(),r.httpMethod(),null,null,true,r.scheduleIntervalMinutes())); }
+}

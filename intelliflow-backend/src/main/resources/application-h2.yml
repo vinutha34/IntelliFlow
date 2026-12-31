@@ -1,0 +1,16 @@
+# Local demo/test profile: in-memory H2 instead of MySQL.
+# Run: mvn spring-boot:run -Dspring-boot.run.profiles=h2
+# Data disappears when the backend stops. Do not use for real deployment data.
+spring:
+  datasource:
+    url: jdbc:h2:mem:intelliflow;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    database-platform: org.hibernate.dialect.H2Dialect
+  h2:
+    console:
+      enabled: true

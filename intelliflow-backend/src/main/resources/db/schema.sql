@@ -1,0 +1,3 @@
+-- Reference DDL. Hibernate (ddl-auto:update) creates tables automatically.
+-- Tables: users, pipelines, pipeline_executions, collected_records,
+-- data_quality_results, ai_conversations, ai_messages (see entity package).

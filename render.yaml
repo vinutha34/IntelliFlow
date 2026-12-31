@@ -1,0 +1,24 @@
+# Render blueprint (backend + MySQL is NOT on Render; use Railway MySQL,
+# Aiven, or any hosted MySQL and paste its JDBC URL into DB_URL).
+# Deploy: Render dashboard -> New -> Blueprint -> select this repo.
+# Then set the secret env vars marked sync:false in the dashboard.
+services:
+  - type: web
+    name: intelliflow-backend
+    runtime: docker
+    dockerfilePath: ./intelliflow-backend/Dockerfile
+    dockerContext: ./intelliflow-backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_URL
+        sync: false        # jdbc:mysql://<host>:<port>/intelliflow_db
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false        # optional; blank = rule-based AI fallback
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false        # your Vercel URL, e.g. https://intelliflow.vercel.app

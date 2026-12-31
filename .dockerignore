@@ -1,0 +1,9 @@
+**/node_modules
+**/target
+**/build
+.env
+*.log
+
+PROJECT_CONTEXT.md
+docs/GITHUB_UPLOAD.md
+.git
