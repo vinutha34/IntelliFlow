@@ -5,6 +5,8 @@ import com.intelliflow.service.*;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 @RestController @RequestMapping("/api")
 class HealthController{ @GetMapping("/health") Map<String,Object> health(){return Map.of("status","UP","app","IntelliFlow");} }
@@ -25,6 +27,13 @@ class PipelineController{
  @DeleteMapping("/{id}") Object delete(@PathVariable Long id){s.delete(id);return Map.of("deleted",id);}
  @PostMapping("/{id}/toggle") Object toggle(@PathVariable Long id){return s.toggle(id);}
  @PostMapping("/{id}/run") Object run(@PathVariable Long id){return engine.run(id);}
+ // JWT-protected like every /api/pipelines route (SecurityConfig).
+ @PostMapping(value="/upload-csv",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+ Object uploadCsv(@RequestParam("file") MultipartFile file,
+                  @RequestParam(value="name",required=false) String name) throws Exception{
+   if(file==null||file.isEmpty()) throw new IllegalArgumentException("CSV file is empty");
+   String csv=new String(file.getBytes(),StandardCharsets.UTF_8);
+   return engine.uploadCsv(name,file.getOriginalFilename(),csv); }
 }
 @RestController @RequestMapping("/api")
 class DashboardController{

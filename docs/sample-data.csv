@@ -1,0 +1,8 @@
+id,name,email,amount
+1,Asha,asha@example.com,500
+2,"Ravi, K",ravi@example.com,750
+1,Asha,asha@example.com,500
+3,Meena,,300
+4,Kiran,not-an-email,200
+5,OnlyTwoColumns
+6,,sana@example.com,450

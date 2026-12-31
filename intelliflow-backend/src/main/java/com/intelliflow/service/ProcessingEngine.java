@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -58,15 +59,9 @@ public class ProcessingEngine {
     public PipelineExecution run(Long pipelineId) {
         Pipeline pipeline = pipelines.findById(pipelineId)
                 .orElseThrow(() -> new IllegalArgumentException("Pipeline not found"));
-
-        PipelineExecution exec = new PipelineExecution();
-        exec.setPipeline(pipeline);
-        exec.setStatus("RUNNING");
-        executions.save(exec);
-
-        long start = System.currentTimeMillis();
-        int fetched = 0, inserted = 0, skipped = 0, failed = 0;
-        int invalid = 0, duplicates = 0, missing = 0;
+        if ("CSV_UPLOAD".equals(pipeline.getSourceType())) {
+            throw new IllegalArgumentException("CSV upload pipelines cannot be run again; upload the file again");
+        }
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -79,12 +74,60 @@ public class ProcessingEngine {
                     ? HttpMethod.POST : HttpMethod.GET;
             String body = http.exchange(pipeline.getApiUrl(), method,
                     new HttpEntity<>(pipeline.getRequestBody(), headers), String.class).getBody();
-
             List<JsonNode> items = extractItems(mapper.readTree(body == null ? "[]" : body));
-            fetched = items.size();
+            return processItems(pipeline, items, 0).execution();
+        } catch (Exception e) {
+            // API down, timeout, invalid JSON, etc: record the failure honestly
+            // in execution history instead of pretending the run worked.
+            return processFailure(pipeline, e);
+        }
+    }
+
+    /**
+     * CSV upload: parse the file into records, then reuse exactly the same
+     * validation / dedupe / quality / storage path as API pipelines.
+     */
+    public Map<String, Object> uploadCsv(String name, String filename, String csvText) {
+        ParsedCsv parsed = parseCsv(csvText);
+        Pipeline pipeline = new Pipeline();
+        pipeline.setName(name == null || name.isBlank()
+                ? (filename == null || filename.isBlank() ? "CSV upload" : filename) : name);
+        pipeline.setDescription("CSV file upload");
+        pipeline.setApiUrl("csv-upload://" + (filename == null ? "upload.csv" : filename));
+        pipeline.setSourceType("CSV_UPLOAD");
+        pipeline.setEnabled(false); // one-time upload, nothing to schedule/run again
+        pipelines.save(pipeline);
+        RunResult result = processItems(pipeline, parsed.items(), parsed.invalidRows());
+        PipelineExecution exec = result.execution();
+        return Map.of(
+                "pipelineId", pipeline.getId() == null ? 0 : pipeline.getId(),
+                "pipelineName", pipeline.getName(),
+                "sourceType", "CSV_UPLOAD",
+                "status", exec.getStatus(),
+                "recordsFetched", exec.getRecordsFetched(),
+                "recordsInserted", exec.getRecordsInserted(),
+                "recordsSkipped", exec.getRecordsSkipped(),
+                "recordsFailed", exec.getRecordsFailed(),
+                "qualityScore", result.qualityScore());
+    }
+
+    record RunResult(PipelineExecution execution, double qualityScore) {}
+    record ParsedCsv(List<JsonNode> items, int invalidRows) {}
+
+    private RunResult processItems(Pipeline pipeline, List<JsonNode> items, int preInvalid) {
+        PipelineExecution exec = new PipelineExecution();
+        exec.setPipeline(pipeline);
+        exec.setStatus("RUNNING");
+        executions.save(exec);
+        long start = System.currentTimeMillis();
+        int fetched = items.size() + preInvalid;
+        int inserted = 0, skipped = 0, failed = preInvalid;
+        int invalid = preInvalid, duplicates = 0, missing = 0;
+        try {
             Set<String> seenInBatch = new HashSet<>();
             for (JsonNode item : items) {
-                if (item == null || item.isNull() || (item.isObject() && item.size() == 0)) {
+                if (item == null || item.isNull() || (item.isObject() && item.size() == 0)
+                        || hasInvalidEmail(item)) {
                     invalid++;
                     failed++;
                     continue;
@@ -93,7 +136,7 @@ public class ProcessingEngine {
                 String json = mapper.writeValueAsString(item);
                 String hash = sha256(json);
                 // Duplicate = same record twice in this batch, or already stored earlier.
-                if (!seenInBatch.add(hash) || records.existsByPipelineIdAndRecordHash(pipelineId, hash)) {
+                if (!seenInBatch.add(hash) || records.existsByPipelineIdAndRecordHash(pipeline.getId(), hash)) {
                     duplicates++;
                     skipped++;
                     continue;
@@ -108,13 +151,10 @@ public class ProcessingEngine {
             }
             exec.setStatus("SUCCESS");
         } catch (Exception e) {
-            // API down, timeout, invalid JSON, etc: record the failure honestly
-            // in execution history instead of pretending the run worked.
             exec.setStatus("FAILED");
             exec.setErrorMessage(String.valueOf(e.getMessage()));
             failed++;
         }
-
         exec.setRecordsFetched(fetched);
         exec.setRecordsInserted(inserted);
         exec.setRecordsSkipped(skipped);
@@ -122,12 +162,111 @@ public class ProcessingEngine {
         exec.setFinishedAt(LocalDateTime.now());
         exec.setDurationMs(System.currentTimeMillis() - start);
         executions.save(exec);
-
         pipeline.setLastRunAt(LocalDateTime.now());
         pipelines.save(pipeline);
+        double score = saveQuality(pipeline, exec, fetched, inserted, invalid, duplicates, missing);
+        return new RunResult(exec, score);
+    }
 
-        saveQuality(pipeline, exec, fetched, inserted, invalid, duplicates, missing);
+    private PipelineExecution processFailure(Pipeline pipeline, Exception e) {
+        PipelineExecution exec = new PipelineExecution();
+        exec.setPipeline(pipeline);
+        exec.setStatus("FAILED");
+        exec.setErrorMessage(String.valueOf(e.getMessage()));
+        exec.setRecordsFailed(1);
+        exec.setFinishedAt(LocalDateTime.now());
+        executions.save(exec);
+        pipeline.setLastRunAt(LocalDateTime.now());
+        pipelines.save(pipeline);
+        saveQuality(pipeline, exec, 0, 0, 0, 0, 0);
         return exec;
+    }
+
+    /** Simple format check: a non-blank email field must contain '@'. */
+    static boolean hasInvalidEmail(JsonNode item) {
+        if (!item.isObject()) return false;
+        var fields = item.fields();
+        while (fields.hasNext()) {
+            var field = fields.next();
+            if (field.getKey().toLowerCase().contains("email")
+                    && field.getValue().isTextual()
+                    && !field.getValue().asText().isBlank()
+                    && !field.getValue().asText().contains("@")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Minimal CSV parser: header row + rows, quoted fields may contain
+     * commas, escaped quotes ("") and newlines. Rows with the wrong number
+     * of columns (or completely blank) count as invalid.
+     */
+    static ParsedCsv parseCsv(String csvText) {
+        List<List<String>> rows = parseCsvRows(csvText == null ? "" : csvText);
+        if (rows.isEmpty()) throw new IllegalArgumentException("CSV file is empty");
+        List<String> headers = rows.get(0);
+        if (headers.stream().allMatch(String::isBlank)) {
+            throw new IllegalArgumentException("CSV header row is missing");
+        }
+        ObjectMapper json = new ObjectMapper();
+        List<JsonNode> items = new ArrayList<>();
+        int invalid = 0;
+        for (int r = 1; r < rows.size(); r++) {
+            List<String> row = rows.get(r);
+            if (row.size() == 1 && row.get(0).isBlank()) continue; // trailing blank line
+            if (row.size() != headers.size() || row.stream().allMatch(String::isBlank)) {
+                invalid++;
+                continue;
+            }
+            ObjectNode record = json.createObjectNode();
+            for (int c = 0; c < headers.size(); c++) {
+                record.put(headers.get(c).trim(), row.get(c).trim());
+            }
+            items.add(record);
+        }
+        return new ParsedCsv(items, invalid);
+    }
+
+    static List<List<String>> parseCsvRows(String text) {
+        List<List<String>> rows = new ArrayList<>();
+        List<String> row = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    field.append(ch);
+                }
+            } else if (ch == '"') {
+                inQuotes = true;
+            } else if (ch == ',') {
+                row.add(field.toString());
+                field.setLength(0);
+            } else if (ch == '\n' || ch == '\r') {
+                if (ch == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                row.add(field.toString());
+                field.setLength(0);
+                rows.add(row);
+                row = new ArrayList<>();
+            } else {
+                field.append(ch);
+            }
+        }
+        if (field.length() > 0 || !row.isEmpty()) {
+            row.add(field.toString());
+            rows.add(row);
+        }
+        return rows;
     }
 
     /**
@@ -197,7 +336,7 @@ public class ProcessingEngine {
         return Math.round(score * 10) / 10.0;
     }
 
-    private void saveQuality(Pipeline pipeline, PipelineExecution exec, int total,
+    private double saveQuality(Pipeline pipeline, PipelineExecution exec, int total,
                              int valid, int invalid, int duplicates, int missing) {
         DataQualityResult result = new DataQualityResult();
         result.setPipeline(pipeline);
@@ -210,10 +349,12 @@ public class ProcessingEngine {
         result.setQualityScore(qualityScore(total, valid, missing));
         StringBuilder suggestions = new StringBuilder();
         if (duplicates > 0) suggestions.append("Duplicates were skipped automatically. ");
-        if (missing > 0) suggestions.append("Check source for missing fields.");
+        if (missing > 0) suggestions.append("Check source for missing fields. ");
+        if (invalid > 0) suggestions.append("Fix invalid rows (wrong columns or bad format).");
         if (suggestions.isEmpty()) suggestions.append("Data looks clean.");
         result.setSuggestions(suggestions.toString().trim());
         quality.save(result);
+        return result.getQualityScore();
     }
 
     static String sha256(String text) {

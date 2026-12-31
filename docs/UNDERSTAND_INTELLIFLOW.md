@@ -45,7 +45,7 @@ DB password) stay on the server.
 | Module | What it does | Main files |
 |---|---|---|
 | Login / Register | BCrypt-hashed passwords; login returns a JWT valid 24h; every other API needs that token | `service/AuthService.java`, `security/JwtService.java`, `security/JwtAuthenticationFilter.java`, `pages/Login.js` |
-| Data Pipelines | Create/edit/delete pipelines (name, API URL, GET/POST, headers, schedule), enable/disable, run manually | `service/PipelineService.java`, `pages/Pipelines.js` |
+| Data Pipelines | Create/edit/delete API pipelines, run manually; or upload a CSV file (`docs/sample-data.csv` sample) — parsed in Java, then the same validation/dedupe/quality/storage as API data. API = live/repeated data, CSV upload = your own one-time file | `service/PipelineService.java`, `pages/Pipelines.js` |
 | Processing Engine | The heart: fetch API → validate → count missing fields → remove duplicates → store → save execution + quality result | `service/ProcessingEngine.java` |
 | Dashboard | Counts from the database: records, pipelines, success/failed runs, average quality, recent activity | `service/DashboardService.java`, `pages/Dashboard.js` |
 | AI Data Engineer | Chat: "create a pipeline using <URL> every day" (proposal first, you approve), "run <name>", "show status", "explain why my pipeline failed". Gemini answers open questions when a key is set; without a key a rule-based fallback answers from real DB data | `service/AiService.java`, `pages/AiAssistant.js` |
@@ -168,6 +168,6 @@ and anomaly alerts on record counts — only after I can explain them.
 - **CSV reports only**, no PDF. **No custom ML model, no anomaly
   detection.** Single user role; pipeline header credentials are stored
   as entered.
-- Verified so far: 17 backend tests passing, frontend production build,
+- Verified so far: 18 backend tests passing (incl. CSV upload), frontend production build,
   JWT auth end-to-end, MariaDB profile smoke test. Full checklist in
   the README.

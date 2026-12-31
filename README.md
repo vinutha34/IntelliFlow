@@ -123,7 +123,7 @@ background scheduler runs due enabled pipelines every minute.
 cd intelliflow-backend
 mvn test
 ```
-17 tests: processing engine (insert/dedupe/invalid/missing/quality/failure),
+18 tests: processing engine (insert/dedupe/invalid/missing/quality/failure, CSV upload),
 JWT (round-trip, tampered, wrong secret, expired), auth (BCrypt hash,
 wrong/correct password), pipeline service, Gemini request/response handling
 (mocked HTTP: documented endpoint/header/body, multi-part answer parsing,
@@ -201,6 +201,7 @@ All other routes need header `Authorization: Bearer <JWT from login>`.
 | GET/POST | /api/pipelines | List / create pipelines |
 | GET/PUT/DELETE | /api/pipelines/{id} | Get / update / delete (children cleaned up) |
 | POST | /api/pipelines/{id}/run, /toggle | Execute / enable-disable |
+| POST | /api/pipelines/upload-csv | Upload CSV file (multipart `file`, optional `name`); same validation/dedupe/quality as API pipelines. Sample: `docs/sample-data.csv` |
 | GET | /api/dashboard | DB-backed stats |
 | GET | /api/executions, /api/quality, /api/records | Monitoring, quality, records |
 | GET | /api/reports/executions.csv | CSV export (JWT required) |
@@ -229,7 +230,8 @@ pending/blocked with the reason — not claimed as working.
 | Feature | Status | Evidence |
 |---|---|---|
 | Backend compiles (Java 21, Spring Boot) | ✅ Verified | `mvn test` + `mvn package` BUILD SUCCESS, jar built |
-| Backend tests | ✅ Verified | 17 tests, 0 failures (processing, JWT, auth, pipeline, Gemini mocked, H2 integration) |
+| Backend tests | ✅ Verified | 18 tests, 0 failures (processing, CSV upload, JWT, auth, pipeline, Gemini mocked, H2 integration) |
+| CSV upload | ✅ Verified 31 Dec 2026 | `POST /api/pipelines/upload-csv` (JWT, multipart) parses header + quoted fields, reuses validation/dedupe/quality/storage; sample `docs/sample-data.csv`: 7 fetched, 4 inserted, 1 duplicate skipped, 2 invalid, quality 55.1 (unit test + live upload) |
 | Frontend production build | ✅ Verified | `npm run build` compiled successfully |
 | Health endpoint public | ✅ Verified | Smoke: `GET /api/health` → 200 `{"status":"UP"}` |
 | Protected routes reject no/bad token | ✅ Verified | Smoke + integration test: 401 without token and with bad token |
