@@ -5,6 +5,8 @@ import com.intelliflow.entity.DataQualityResult;
 import com.intelliflow.entity.Pipeline;
 import com.intelliflow.entity.PipelineExecution;
 import com.intelliflow.entity.User;
+import com.intelliflow.repository.AiConversationRepository;
+import com.intelliflow.repository.AiMessageRepository;
 import com.intelliflow.repository.CollectedRecordRepository;
 import com.intelliflow.repository.DataQualityResultRepository;
 import com.intelliflow.repository.PipelineExecutionRepository;
@@ -12,7 +14,9 @@ import com.intelliflow.repository.PipelineRepository;
 import com.intelliflow.repository.UserRepository;
 import com.intelliflow.security.JwtService;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -24,25 +28,28 @@ import java.util.UUID;
 
 /**
  * One-click demo login for the live demo: no sign-up, no personal credentials.
- * Creates (once) a shared demo user with a random password that is only ever
- * stored as a BCrypt hash and never exposed, seeds four labelled sample
- * pipelines (USGS earthquakes, Bengaluru weather, GitHub repositories and a
- * CSV upload) with records/executions/quality results so recruiters see
- * several tested pipelines at once (no external fetch), and returns a normal
- * JWT like login does. Each pipeline is seeded only if absent, so repeated
- * demo clicks never duplicate data and older deployments that only have the
- * USGS seed get the missing pipelines added.
+ * Every click creates a UNIQUE temporary demo user (demo-<uuid>@intelliflow.app)
+ * with a random password stored only as a BCrypt hash and never exposed, and
+ * seeds four labelled sample pipelines (USGS earthquakes, Bengaluru weather,
+ * GitHub repositories and a CSV upload) owned by that user, so each visitor
+ * gets a private workspace and never sees anyone else's pipelines or AI chat.
+ * Demo workspaces are temporary: users/data older than 24 hours are deleted
+ * by a scheduled cleanup and also whenever a new demo workspace is created
+ * (the H2 live demo also resets on backend restart).
  */
 @Service
 public class DemoService {
 
-    static final String DEMO_EMAIL = "demo@intelliflow.app";
+    static final String DEMO_EMAIL_PREFIX = "demo-";
+    static final long DEMO_TTL_HOURS = 24;
     static final String DEMO_PIPELINE = "USGS Earthquakes (demo sample)";
     static final String WEATHER_PIPELINE = "Open-Meteo Bengaluru Weather (demo sample)";
     static final String GITHUB_PIPELINE = "GitHub Spring Repositories (demo sample)";
     static final String CSV_PIPELINE = "Sample Sales CSV Upload (demo sample)";
 
     private final UserRepository users;
+    private final AiConversationRepository conversations;
+    private final AiMessageRepository messages;
     private final PipelineRepository pipelines;
     private final PipelineExecutionRepository executions;
     private final CollectedRecordRepository records;
@@ -54,8 +61,12 @@ public class DemoService {
                        PipelineExecutionRepository executions,
                        CollectedRecordRepository records,
                        DataQualityResultRepository quality,
+                       AiConversationRepository conversations,
+                       AiMessageRepository messages,
                        PasswordEncoder passwordEncoder, JwtService jwtService) {
         this.users = users;
+        this.conversations = conversations;
+        this.messages = messages;
         this.pipelines = pipelines;
         this.executions = executions;
         this.records = records;
@@ -64,17 +75,16 @@ public class DemoService {
         this.jwtService = jwtService;
     }
 
-    // Synchronized so two simultaneous first clicks cannot create duplicates.
+    @Transactional
     public synchronized Map<String, Object> demoLogin() {
-        User demo = users.findByEmail(DEMO_EMAIL).orElseGet(() -> {
-            User user = new User();
-            user.setName("Demo User");
-            user.setEmail(DEMO_EMAIL);
-            // Random password, BCrypt-hashed, never returned or logged.
-            user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
-            return users.save(user);
-        });
-        seedSampleDataIfAbsent();
+        cleanupExpiredDemoUsersInternal();
+        User demo = new User();
+        demo.setName("Demo User");
+        demo.setEmail(DEMO_EMAIL_PREFIX + UUID.randomUUID() + "@intelliflow.app");
+        // Random password, BCrypt-hashed, never returned or logged.
+        demo.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+        users.save(demo);
+        seedSampleData(demo);
         Map<String, Object> userInfo = new HashMap<>();
         userInfo.put("id", demo.getId());
         userInfo.put("name", demo.getName());
@@ -86,37 +96,70 @@ public class DemoService {
         return body;
     }
 
-    private void seedSampleDataIfAbsent() {
-        seedPipeline(DEMO_PIPELINE,
+    /** Hourly cleanup so demo data is never stored permanently. */
+    @Scheduled(fixedDelay = 3_600_000)
+    @Transactional
+    public void cleanupExpiredDemoUsers() {
+        cleanupExpiredDemoUsersInternal();
+    }
+
+    /** Delete demo users (and all their data) older than 24 hours. Returns count deleted. */
+    int cleanupExpiredDemoUsersInternal() {
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(DEMO_TTL_HOURS);
+        List<User> expired = new ArrayList<>(
+                users.findByEmailStartingWithAndCreatedAtBefore(DEMO_EMAIL_PREFIX, cutoff));
+        // Legacy shared demo user from before per-visitor workspaces.
+        users.findByEmail("demo@intelliflow.app")
+                .filter(u -> u.getCreatedAt() != null && u.getCreatedAt().isBefore(cutoff))
+                .ifPresent(expired::add);
+        for (User user : expired) {
+            for (Pipeline pipeline : pipelines.findByOwnerIdOrderByIdAsc(user.getId())) {
+                records.deleteByPipelineId(pipeline.getId());
+                quality.deleteByPipelineId(pipeline.getId());
+                executions.deleteByPipelineId(pipeline.getId());
+                pipelines.delete(pipeline);
+            }
+            for (var conversation : conversations.findByOwnerId(user.getId())) {
+                messages.deleteByConversationId(conversation.getId());
+                conversations.delete(conversation);
+            }
+            users.delete(user);
+        }
+        return expired.size();
+    }
+
+    private void seedSampleData(User owner) {
+        seedPipeline(owner, DEMO_PIPELINE,
                 "Seeded sample data for the one-click demo — run it to fetch live USGS earthquake events.",
                 "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
                 "API", true, usgsSamples(), 5, 0, 0, 0, 0, 0, 120, 5);
-        seedPipeline(WEATHER_PIPELINE,
+        seedPipeline(owner, WEATHER_PIPELINE,
                 "Seeded sample data for the one-click demo — run it to fetch live hourly Bengaluru weather.",
                 "https://api.open-meteo.com/v1/forecast?latitude=12.97&longitude=77.59"
                         + "&hourly=temperature_2m,relative_humidity_2m,precipitation&forecast_days=1",
                 "API", true, weatherSamples(), 24, 0, 0, 0, 0, 0, 240, 15);
         // 10 repositories stored, 4 of them missing a description -> quality 96.0.
-        seedPipeline(GITHUB_PIPELINE,
+        seedPipeline(owner, GITHUB_PIPELINE,
                 "Seeded sample data for the one-click demo — run it to fetch live spring-projects repositories.",
                 "https://api.github.com/orgs/spring-projects/repos?per_page=20&sort=updated",
                 "API", true, githubSamples(), 10, 0, 0, 0, 0, 4, 310, 25);
         // Same outcome as uploading docs/sample-data.csv: 7 rows fetched,
         // 4 inserted, 1 duplicate skipped, 2 invalid, 2 missing values -> 55.1.
-        seedPipeline(CSV_PIPELINE,
+        seedPipeline(owner, CSV_PIPELINE,
                 "Seeded sample data for the one-click demo — result of uploading docs/sample-data.csv.",
                 "csv-upload://sample-data.csv",
                 "CSV_UPLOAD", false, csvSamples(), 7, 1, 2, 2, 1, 2, 45, 35);
     }
 
-    private void seedPipeline(String name, String description, String apiUrl, String sourceType,
+    private void seedPipeline(User owner, String name, String description, String apiUrl, String sourceType,
                               boolean enabled, List<String> samples, int fetched, int skipped,
                               int failed, int invalid, int duplicates, int missing,
                               long durationMs, int minutesAgo) {
-        if (pipelines.existsByName(name)) return;
+        if (pipelines.existsByOwnerIdAndName(owner.getId(), name)) return;
         LocalDateTime ranAt = LocalDateTime.now().minusMinutes(minutesAgo);
 
         Pipeline pipeline = new Pipeline();
+        pipeline.setOwner(owner);
         pipeline.setName(name);
         pipeline.setDescription(description);
         pipeline.setApiUrl(apiUrl);

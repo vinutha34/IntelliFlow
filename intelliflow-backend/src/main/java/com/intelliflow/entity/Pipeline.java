@@ -1,4 +1,5 @@
 package com.intelliflow.entity;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -6,6 +7,10 @@ import java.time.LocalDateTime;
 public class Pipeline {
 
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ // Owner: each user (incl. each one-click demo visitor) sees only own pipelines.
+ // Nullable so pre-existing rows migrate safely under ddl-auto:update; ownerless
+ // legacy rows are simply not visible to any user. JsonIgnore: never expose user/password hash.
+ @JsonIgnore @ManyToOne @JoinColumn(name="owner_id") private User owner;
  @Column(nullable=false) private String name;
  @Column(length=1000) private String description;
  @Column(nullable=false,length=2000) private String apiUrl;
@@ -19,6 +24,7 @@ public class Pipeline {
  private LocalDateTime createdAt=LocalDateTime.now();
  private LocalDateTime updatedAt=LocalDateTime.now();
  public Long getId(){return id;}
+ public User getOwner(){return owner;} public void setOwner(User v){owner=v;}
  public String getName(){return name;} public void setName(String v){name=v;}
  public String getDescription(){return description;} public void setDescription(String v){description=v;}
  public String getApiUrl(){return apiUrl;} public void setApiUrl(String v){apiUrl=v;}

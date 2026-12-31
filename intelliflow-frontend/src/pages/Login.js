@@ -22,8 +22,8 @@ export default function Login({ register }) {
     }
   };
 
-  // One-click demo: backend creates/uses the shared demo user and seeds
-  // sample data, then returns a JWT exactly like a normal login.
+  // One-click demo: backend creates a private temporary demo workspace
+  // (own sample data, auto-deleted after 24 hours) and returns a JWT.
   const tryDemo = async () => {
     setDemoLoading(true);
     try {
@@ -54,6 +54,10 @@ export default function Login({ register }) {
           <button type="button" onClick={tryDemo} disabled={demoLoading}>
             {demoLoading ? 'Starting demo…' : 'Try demo — one click'}
           </button>
+        )}
+        {!register && (
+          <p>Demo gives you a private temporary workspace with sample data.
+            It is deleted automatically after 24 hours — nothing is stored permanently.</p>
         )}
         {msg && <p>{msg}</p>}
         <p>{register

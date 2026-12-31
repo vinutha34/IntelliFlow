@@ -64,18 +64,23 @@ class AuthAndPipelineServiceTest {
     void pipelineServiceCreatesTogglesAndDeletes() {
         PipelineRepository repo = mock(PipelineRepository.class);
         when(repo.save(any(Pipeline.class))).thenAnswer(inv -> inv.getArgument(0));
+        CurrentUser currentUser = mock(CurrentUser.class);
+        User owner = new User(); owner.setEmail("vinutha@example.com");
+        when(currentUser.require()).thenReturn(owner);
+        when(currentUser.id()).thenReturn(1L);
         PipelineService service = new PipelineService(repo,
                 mock(CollectedRecordRepository.class),
                 mock(DataQualityResultRepository.class),
-                mock(PipelineExecutionRepository.class));
+                mock(PipelineExecutionRepository.class), currentUser);
 
         Pipeline created = service.create(new PipelineRequest(
                 "USGS Earthquakes", "USGS GeoJSON feed", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
                 null, null, null, null, 1440));
         assertEquals("GET", created.getHttpMethod()); // default method
         assertTrue(created.isEnabled());              // enabled by default
+        assertEquals(owner, created.getOwner());      // owned by creator
 
-        when(repo.findById(7L)).thenReturn(Optional.of(created));
+        when(repo.findByIdAndOwnerId(7L, 1L)).thenReturn(Optional.of(created));
         Pipeline toggled = service.toggle(7L);
         assertFalse(toggled.isEnabled());
 

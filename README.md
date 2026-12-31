@@ -13,6 +13,10 @@ Built by **Vinutha V** — B.E. CSE (Data Science), 2027.
 **Project guide in simple words:** [docs/UNDERSTAND_INTELLIFLOW.md](docs/UNDERSTAND_INTELLIFLOW.md)
 
 On the live demo, click **Try demo — one click** to explore sample data from four tested pipelines — USGS earthquakes, Bengaluru weather, GitHub repositories and a CSV upload (no sign-up) — or register and run a sample pipeline / upload a CSV.
+Each demo click creates a **private temporary workspace**: you only see your
+own pipelines, records and AI chat, and the demo user and its data are
+deleted automatically after 24 hours (nothing is stored permanently).
+Registered users also only see their own data.
 The free backend may take a few seconds to wake, and demo data resets when
 it restarts.
 

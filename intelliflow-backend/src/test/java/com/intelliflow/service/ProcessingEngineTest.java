@@ -167,7 +167,8 @@ class ProcessingEngineTest {
                 """;
         when(records.existsByPipelineIdAndRecordHash(isNull(), anyString())).thenReturn(false);
 
-        var result = engine.uploadCsv("Sample sales", "sample-data.csv", csv);
+        var owner = new com.intelliflow.entity.User();
+        var result = engine.uploadCsv("Sample sales", "sample-data.csv", csv, owner);
 
         assertEquals("SUCCESS", result.get("status"));
         assertEquals("CSV_UPLOAD", result.get("sourceType"));
@@ -180,6 +181,7 @@ class ProcessingEngineTest {
         ArgumentCaptor<Pipeline> pc = ArgumentCaptor.forClass(Pipeline.class);
         verify(pipelines, atLeastOnce()).save(pc.capture());
         assertEquals("CSV_UPLOAD", pc.getAllValues().get(0).getSourceType());
+        assertEquals(owner, pc.getAllValues().get(0).getOwner());
     }
 
     @Test

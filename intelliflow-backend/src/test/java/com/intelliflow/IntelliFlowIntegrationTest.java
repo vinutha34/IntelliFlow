@@ -38,6 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class IntelliFlowIntegrationTest {
 
     @Autowired MockMvc mvc;
+    @Autowired com.intelliflow.repository.UserRepository users;
+    @Autowired com.intelliflow.service.DemoService demoService;
 
     // The external API HTTP call is mocked here because this build VM blocks
     // Java outbound TCP (even to localhost). Everything else - security,
@@ -182,52 +184,105 @@ class IntelliFlowIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    @Test
-    void demoLoginIsOneClickSeedsSampleDataAndDoesNotDuplicate() throws Exception {
-        // No credentials, no body: returns a JWT for the seeded demo user.
-        MvcResult first = mvc.perform(post("/api/auth/demo"))
+    private JsonNode demoLogin() throws Exception {
+        MvcResult result = mvc.perform(post("/api/auth/demo"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.user.email").value("demo@intelliflow.app"))
                 .andReturn();
-        String token = mapper.readTree(first.getResponse().getContentAsString())
-                .get("token").asText();
-        assertEquals(3, token.split("\\.").length);
-        String auth = "Bearer " + token;
+        JsonNode json = mapper.readTree(result.getResponse().getContentAsString());
+        assertEquals(3, json.get("token").asText().split("\\.").length);
+        String email = json.get("user").get("email").asText();
+        assertTrue(email.startsWith("demo-") && email.endsWith("@intelliflow.app"), email);
+        return json;
+    }
 
-        // Dashboard shows several tested pipelines: USGS 5 + weather 24 +
-        // GitHub 10 + CSV 4 = 43 records across 4 successful executions.
+    private JsonNode dashboard(String auth) throws Exception {
         MvcResult dash = mvc.perform(get("/api/dashboard").header("Authorization", auth))
-                .andExpect(status().isOk())
-                .andReturn();
-        JsonNode stats = mapper.readTree(dash.getResponse().getContentAsString());
-        assertTrue(stats.get("totalPipelines").asLong() >= 4);
-        assertTrue(stats.get("totalRecords").asLong() >= 43);
-        assertTrue(stats.get("successfulExecutions").asLong() >= 4);
-
-        // Second click reuses the demo user and does not duplicate any seed.
-        mvc.perform(post("/api/auth/demo")).andExpect(status().isOk());
-        MvcResult list = mvc.perform(get("/api/pipelines").header("Authorization", auth))
                 .andExpect(status().isOk()).andReturn();
-        java.util.List<String> demoNames = java.util.List.of(
-                "USGS Earthquakes (demo sample)",
-                "Open-Meteo Bengaluru Weather (demo sample)",
-                "GitHub Spring Repositories (demo sample)",
-                "Sample Sales CSV Upload (demo sample)");
-        java.util.Map<String, Long> demoIds = new java.util.HashMap<>();
-        for (JsonNode pipeline : mapper.readTree(list.getResponse().getContentAsString())) {
-            String name = pipeline.get("name").asText();
-            if (demoNames.contains(name)) {
-                assertTrue(!demoIds.containsKey(name), "duplicated seed: " + name);
-                demoIds.put(name, pipeline.get("id").asLong());
-            }
-        }
-        assertEquals(4, demoIds.size());
+        return mapper.readTree(dash.getResponse().getContentAsString());
+    }
 
-        // Clean up the seeds so other tests' exact counts are unaffected.
-        for (long demoPipelineId : demoIds.values()) {
-            mvc.perform(delete("/api/pipelines/" + demoPipelineId).header("Authorization", auth))
-                    .andExpect(status().isOk());
+    @Test
+    void demoLoginIsOneClickPrivateWorkspacePerVisitor() throws Exception {
+        JsonNode a = demoLogin();
+        JsonNode b = demoLogin();
+        // Each click is a different temporary user.
+        assertNotEquals(a.get("user").get("email").asText(), b.get("user").get("email").asText());
+        String authA = "Bearer " + a.get("token").asText();
+        String authB = "Bearer " + b.get("token").asText();
+
+        // Both see exactly their own seeded workspace: 4 pipelines, 43 records
+        // (USGS 5 + weather 24 + GitHub 10 + CSV 4), 4 successful executions.
+        for (String auth : java.util.List.of(authA, authB)) {
+            JsonNode stats = dashboard(auth);
+            assertEquals(4, stats.get("totalPipelines").asLong());
+            assertEquals(43, stats.get("totalRecords").asLong());
+            assertEquals(4, stats.get("successfulExecutions").asLong());
+            mvc.perform(get("/api/pipelines").header("Authorization", auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4));
         }
+
+        // A creates a pipeline and chats; B must not see either.
+        MvcResult created = mvc.perform(post("/api/pipelines").header("Authorization", authA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"A private pipeline\",\"apiUrl\":\"" + stubUrl + "\",\"httpMethod\":\"GET\"}"))
+                .andExpect(status().isOk()).andReturn();
+        long aPipelineId = mapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        assertEquals(5, dashboard(authA).get("totalPipelines").asLong());
+        assertEquals(4, dashboard(authB).get("totalPipelines").asLong());
+        assertEquals(43, dashboard(authB).get("totalRecords").asLong());
+        // B cannot read/run/delete A's pipeline.
+        mvc.perform(get("/api/pipelines/" + aPipelineId).header("Authorization", authB))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/pipelines/" + aPipelineId + "/run").header("Authorization", authB))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete("/api/pipelines/" + aPipelineId).header("Authorization", authB))
+                .andExpect(status().isBadRequest());
+
+        MvcResult chat = mvc.perform(post("/api/ai/chat").header("Authorization", authA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Show status of all pipelines\"}"))
+                .andExpect(status().isOk()).andReturn();
+        long conversationId = mapper.readTree(chat.getResponse().getContentAsString())
+                .get("conversationId").asLong();
+        mvc.perform(get("/api/ai/conversations/" + conversationId).header("Authorization", authA))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/ai/conversations/" + conversationId).header("Authorization", authB))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        // B reusing A's conversation id gets a fresh own conversation, not A's.
+        MvcResult chatB = mvc.perform(post("/api/ai/chat").header("Authorization", authB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"conversationId\":" + conversationId
+                                + ",\"message\":\"Show status of all pipelines\"}"))
+                .andExpect(status().isOk()).andReturn();
+        assertNotEquals(conversationId, mapper.readTree(chatB.getResponse().getContentAsString())
+                .get("conversationId").asLong());
+        // AI status counts are per-user too.
+        assertTrue(mapper.readTree(chatB.getResponse().getContentAsString()).get("reply").asText()
+                .contains("4 pipelines"));
+    }
+
+    @Test
+    void expiredDemoWorkspaceIsCleanedUp() throws Exception {
+        JsonNode demo = demoLogin();
+        String email = demo.get("user").get("email").asText();
+        String auth = "Bearer " + demo.get("token").asText();
+        assertEquals(4, dashboard(auth).get("totalPipelines").asLong());
+
+        // Age the demo user past the 24h TTL, then run the cleanup
+        // (scheduled hourly and on every new demo creation).
+        var user = users.findByEmail(email).orElseThrow();
+        user.setCreatedAt(java.time.LocalDateTime.now().minusHours(25));
+        users.save(user);
+        demoService.cleanupExpiredDemoUsers();
+
+        assertTrue(users.findByEmail(email).isEmpty());
+        // Token still parses, but the workspace/user is gone.
+        mvc.perform(get("/api/dashboard").header("Authorization", auth))
+                .andExpect(status().isBadRequest());
+        // A fresh demo still works and starts from its own seeded workspace.
+        JsonNode fresh = demoLogin();
+        assertEquals(43, dashboard("Bearer " + fresh.get("token").asText())
+                .get("totalRecords").asLong());
     }
 }

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.intelliflow.entity.CollectedRecord;
 import com.intelliflow.entity.DataQualityResult;
 import com.intelliflow.entity.Pipeline;
+import com.intelliflow.entity.User;
 import com.intelliflow.entity.PipelineExecution;
 import com.intelliflow.repository.CollectedRecordRepository;
 import com.intelliflow.repository.DataQualityResultRepository;
@@ -56,6 +57,13 @@ public class ProcessingEngine {
         this.http = http;
     }
 
+    /** Run only if the pipeline belongs to this user (API/AI entry points). */
+    public PipelineExecution runOwned(Long pipelineId, Long ownerId) {
+        pipelines.findByIdAndOwnerId(pipelineId, ownerId)
+                .orElseThrow(() -> new IllegalArgumentException("Pipeline not found"));
+        return run(pipelineId);
+    }
+
     public PipelineExecution run(Long pipelineId) {
         Pipeline pipeline = pipelines.findById(pipelineId)
                 .orElseThrow(() -> new IllegalArgumentException("Pipeline not found"));
@@ -87,9 +95,10 @@ public class ProcessingEngine {
      * CSV upload: parse the file into records, then reuse exactly the same
      * validation / dedupe / quality / storage path as API pipelines.
      */
-    public Map<String, Object> uploadCsv(String name, String filename, String csvText) {
+    public Map<String, Object> uploadCsv(String name, String filename, String csvText, User owner) {
         ParsedCsv parsed = parseCsv(csvText);
         Pipeline pipeline = new Pipeline();
+        pipeline.setOwner(owner);
         pipeline.setName(name == null || name.isBlank()
                 ? (filename == null || filename.isBlank() ? "CSV upload" : filename) : name);
         pipeline.setDescription("CSV file upload");

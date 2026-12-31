@@ -34,9 +34,13 @@ class AiServiceGeminiTest {
         var conversations = mock(AiConversationRepository.class);
         when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
         http = mock(RestTemplate.class);
+        var currentUser = mock(CurrentUser.class);
+        var user = new com.intelliflow.entity.User();
+        user.setEmail("demo-test@intelliflow.app");
+        when(currentUser.require()).thenReturn(user);
         ai = new AiService(conversations, mock(AiMessageRepository.class),
                 mock(PipelineRepository.class), mock(PipelineExecutionRepository.class),
-                mock(CollectedRecordRepository.class), mock(ProcessingEngine.class), http);
+                mock(CollectedRecordRepository.class), mock(ProcessingEngine.class), http, currentUser);
         ReflectionTestUtils.setField(ai, "apiKey", "test-key-not-real");
         ReflectionTestUtils.setField(ai, "model", "gemini-3.5-flash-lite");
     }
